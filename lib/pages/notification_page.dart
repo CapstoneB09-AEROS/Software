@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -58,62 +57,41 @@ class _NotificationPageState extends State<NotificationPage> {
     }
 
     try {
-      final response = await _supabase
-          .from('alert_logs')
-          .select('''
-            id,
-            alert_type,
-            created_at,
-            resolved_at,
-            acknowledged_at,
-            sensor_readings (
-              co2_ppm,
-              status,
-              measured_at
-            )
-          ''')
+      // Ambil data alert dari view v_alerts
+      final alertResponse = await _supabase
+          .from('v_alerts')
+          .select(
+        'id, device_id, created_at, resolved_at, tingkat, gas',
+      )
+          .eq('device_id', 'AEROS_01')
           .order('created_at', ascending: false)
           .limit(50);
 
-      final data = List<Map<String, dynamic>>.from(response);
+      // Ambil nilai sensor terakhir dari device_state
+      final deviceResponse = await _supabase
+          .from('device_state')
+          .select('last_co_ppm, last_co2_ppm')
+          .eq('device_id', 'AEROS_01')
+          .maybeSingle();
+
+      final double? coValue = _toDouble(
+        deviceResponse?['last_co_ppm'],
+      );
+
+      final double? co2Value = _toDouble(
+        deviceResponse?['last_co2_ppm'],
+      );
+
+      final data = List<Map<String, dynamic>>.from(alertResponse);
       final List<NotificationItem> result = [];
 
       for (final item in data) {
         final alertId = item['id']?.toString() ?? '';
-        final alertType =
-            item['alert_type']?.toString().toUpperCase() ?? '';
 
-        final sensorData = item['sensor_readings'];
+        final String tingkat =
+            item['tingkat']?.toString().toLowerCase().trim() ?? '';
 
-        final List<Map<String, dynamic>> readings =
-        sensorData is List
-            ? sensorData
-            .whereType<Map>()
-            .map(
-              (e) => Map<String, dynamic>.from(e),
-        )
-            .toList()
-            : sensorData is Map
-            ? [Map<String, dynamic>.from(sensorData)]
-            : [];
-
-        readings.sort((a, b) {
-          final aTime = DateTime.tryParse(
-            a['measured_at']?.toString() ?? '',
-          );
-          final bTime = DateTime.tryParse(
-            b['measured_at']?.toString() ?? '',
-          );
-
-          if (aTime == null && bTime == null) return 0;
-          if (aTime == null) return 1;
-          if (bTime == null) return -1;
-
-          return bTime.compareTo(aTime);
-        });
-
-        final latestReading =
-        readings.isNotEmpty ? readings.first : null;
+        final String gasInfo = _formatGas(item['gas']);
 
         final createdAt = DateTime.tryParse(
           item['created_at']?.toString() ?? '',
@@ -123,56 +101,37 @@ class _NotificationPageState extends State<NotificationPage> {
           item['resolved_at']?.toString() ?? '',
         );
 
-        final co2Value = _toDouble(
-          latestReading?['co2_ppm'],
-        );
-
-        // STATUS DARI BACKEND
-
-        String? episodeStatus =
-        latestReading?['status']?.toString().toLowerCase();
-
-        if (episodeStatus != 'normal' &&
-            episodeStatus != 'waspada' &&
-            episodeStatus != 'bahaya') {
-          if (alertType.contains('BAHAYA') ||
-              alertType.contains('DANGER') ||
-              alertType.contains('HIGH')) {
-            episodeStatus = 'bahaya';
-          } else if (alertType.contains('WASPADA') ||
-              alertType.contains('WARNING')) {
-            episodeStatus = 'waspada';
-          } else {
-            episodeStatus = null;
-          }
-        }
-
         // NOTIFIKASI WASPADA / BAHAYA
 
         if (createdAt != null &&
-            (episodeStatus == 'waspada' ||
-                episodeStatus == 'bahaya')) {
+            (tingkat == 'waspada' || tingkat == 'bahaya')) {
           final notification = _createWarningNotification(
-            status: episodeStatus!,
+            status: tingkat,
+            gasInfo: gasInfo,
+            coValue: coValue,
             co2Value: co2Value,
             createdAt: createdAt,
+            notificationId: alertId,
           );
 
           result.add(notification);
 
-          // Popup hanya untuk episode/status yang belum ditampilkan.
-          final popupKey = '$alertId:$episodeStatus';
+          // POPUP HANYA UNTUK KONDISI BAHAYA
 
-          if (alertId.isNotEmpty &&
-              _hasCompletedInitialLoad &&
-              _shownPopupIds.add(popupKey)) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) {
-                _showWarningPopup(notification);
-              }
-            });
-          } else if (alertId.isNotEmpty) {
-            _shownPopupIds.add(popupKey);
+          final popupKey = '$alertId:$tingkat';
+
+          if (alertId.isNotEmpty) {
+            if (tingkat == 'bahaya' &&
+                _hasCompletedInitialLoad &&
+                _shownPopupIds.add(popupKey)) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) {
+                  _showWarningPopup(notification);
+                }
+              });
+            } else {
+              _shownPopupIds.add(popupKey);
+            }
           }
         }
 
@@ -211,8 +170,7 @@ class _NotificationPageState extends State<NotificationPage> {
 
       setState(() {
         isLoading = false;
-        errorMessage =
-        'Gagal mengambil data notifikasi.\n$e';
+        errorMessage = 'Gagal mengambil data notifikasi.\n$e';
       });
     } finally {
       _isFetching = false;
@@ -223,38 +181,42 @@ class _NotificationPageState extends State<NotificationPage> {
 
   NotificationItem _createWarningNotification({
     required String status,
+    required String gasInfo,
+    required double? coValue,
     required double? co2Value,
     required DateTime createdAt,
+    required String notificationId,
   }) {
     final bool isDanger = status == 'bahaya';
 
     final String title = isDanger
-        ? 'BAHAYA: Kualitas udara tidak aman'
-        : 'Waspada: Kualitas udara meningkat';
+        ? 'BAHAYA: $gasInfo'
+        : 'WASPADA: $gasInfo';
+
+    final String coDescription = coValue == null
+        ? 'CO: Belum tersedia'
+        : 'CO: ${_formatValue(coValue)} ppm';
 
     final String co2Description = co2Value == null
-        ? 'Nilai CO₂ belum tersedia'
+        ? 'CO₂: Belum tersedia'
         : 'CO₂: ${_formatValue(co2Value)} ppm';
 
     return NotificationItem(
-      id: '${createdAt.microsecondsSinceEpoch}_$status',
+      id: notificationId,
       type: isDanger
           ? NotificationType.alert
           : NotificationType.warning,
       title: title,
-      subtitle: '$co2Description • Status dari sistem AEROS',
+      subtitle: '$coDescription • $co2Description',
       time: _formatTime(createdAt),
       dateTime: createdAt,
     );
   }
 
-  // POPUP PERINGATAN
+  // POPUP PERINGATAN BAHAYA
 
   void _showWarningPopup(NotificationItem notification) {
     if (!mounted) return;
-
-    final bool isDanger =
-        notification.type == NotificationType.alert;
 
     showDialog<void>(
       context: context,
@@ -264,17 +226,13 @@ class _NotificationPageState extends State<NotificationPage> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
-          icon: Icon(
-            isDanger
-                ? Icons.warning_rounded
-                : Icons.notifications_active_rounded,
+          icon: const Icon(
+            Icons.warning_rounded,
             size: 48,
-            color: isDanger
-                ? const Color(0xFFE53935)
-                : const Color(0xFFFFA726),
+            color: Color(0xFFE53935),
           ),
-          title: Text(
-            isDanger ? 'BAHAYA!' : 'PERINGATAN WASPADA',
+          title: const Text(
+            'BAHAYA!',
             textAlign: TextAlign.center,
           ),
           content: Column(
@@ -303,6 +261,22 @@ class _NotificationPageState extends State<NotificationPage> {
         );
       },
     );
+  }
+
+  // FORMAT JENIS GAS
+
+  String _formatGas(dynamic gas) {
+    if (gas == null) return 'Gas tidak diketahui';
+
+    if (gas is List) {
+      if (gas.isEmpty) return 'Gas tidak diketahui';
+
+      return gas
+          .map((item) => item.toString())
+          .join(', ');
+    }
+
+    return gas.toString();
   }
 
   // KONVERSI NILAI

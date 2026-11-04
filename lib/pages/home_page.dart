@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../widgets/air_quality_card.dart';
-import '../widgets/device_status_card.dart';
 import 'history_page.dart';
 import 'notification_page.dart';
 import '../services/supabase_service.dart';
@@ -25,14 +24,12 @@ class _HomePageState extends State<HomePage> {
   double currentCO2 = 0;
 
   String systemStatus = 'normal';
-  String buzzerStatus = 'OFF';
   dynamic windowStatus;
 
   String connectionStatus = 'offline';
   DateTime? lastUpdatedAt;
 
   bool isLoading = true;
-  bool driverAcknowledged = false;
 
   Timer? _refreshTimer;
 
@@ -71,11 +68,12 @@ class _HomePageState extends State<HomePage> {
       }
 
       setState(() {
-        // CO sementara selalu bernilai 0.
-        // Tidak mengambil data dari Supabase.
-        currentCO = 0;
+        currentCO =
+            double.tryParse(
+              data['last_co_ppm']?.toString() ?? '',
+            ) ??
+                0;
 
-        // CO2 mengambil data aktual dari Supabase.
         currentCO2 =
             double.tryParse(
               data['last_co2_ppm']?.toString() ?? '',
@@ -85,20 +83,6 @@ class _HomePageState extends State<HomePage> {
         systemStatus =
             data['status']?.toString().toLowerCase() ?? 'unknown';
 
-        final rawBuzzer = data['buzzer_state'];
-        final buzzerValue =
-        rawBuzzer?.toString().trim().toUpperCase();
-
-        buzzerStatus =
-        rawBuzzer == true ||
-            rawBuzzer == 1 ||
-            ['ON', 'TRUE', '1', 'ACTIVE', 'AKTIF']
-                .contains(buzzerValue)
-            ? 'ON'
-            : 'OFF';
-
-        // Nilai dapat berupa 0, 50, atau null.
-        // Jangan menganggap angka sebagai String secara langsung.
         windowStatus = data['window_status'];
 
         connectionStatus =
@@ -229,22 +213,28 @@ class _HomePageState extends State<HomePage> {
         ? 'Normal'
         : 'Status tidak diketahui';
 
-    // Jika koneksi putus atau data kedaluwarsa,
-    // jangan menampilkan status lama sebagai kondisi terkini.
     final displayStatusColor =
     isDataUnavailable ? Colors.grey : statusColor;
 
     final displayStatusLabel =
     isDataUnavailable ? 'Data tidak terbaru' : statusLabel;
 
-    // window_status berupa angka 0, 50, atau null.
     final String windowPosition = windowStatus?.toString() ?? '';
 
-    final String windowLabel = windowPosition == '0'
+    final bool isWindowClosed = windowPosition == '0';
+    final bool isWindowOpen = windowPosition == '50';
+
+    final String windowLabel = isWindowClosed
         ? 'TERTUTUP'
-        : windowPosition == '50'
+        : isWindowOpen
         ? 'TERBUKA'
-        : 'Bergerak / tidak diketahui';
+        : 'TIDAK DIKETAHUI';
+
+    final Color windowColor = isWindowOpen
+        ? Colors.green
+        : isWindowClosed
+        ? Colors.blue
+        : Colors.grey;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -317,9 +307,19 @@ class _HomePageState extends State<HomePage> {
               title: 'Karbon Monoksida (CO)',
               value: currentCO,
               unit: 'ppm',
-              maxValue: 200,
-              warningValue: 35,
               icon: Icons.air,
+            ),
+
+            const Padding(
+              padding: EdgeInsets.only(left: 4, top: 6),
+              child: Text(
+                'CO: estimasi, bisa berasal dari gas lain.',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.grey,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
             ),
 
             const SizedBox(height: 12),
@@ -330,8 +330,6 @@ class _HomePageState extends State<HomePage> {
               title: 'Karbon Dioksida (CO₂)',
               value: currentCO2,
               unit: 'ppm',
-              maxValue: 5000,
-              warningValue: 2500,
               icon: Icons.cloud,
             ),
 
@@ -349,122 +347,75 @@ class _HomePageState extends State<HomePage> {
 
             const SizedBox(height: 10),
 
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // BUZZER
+            // STATUS JENDELA
 
-                Expanded(
-                  child: DeviceStatusCard(
-                    title: 'Buzzer',
-                    status: buzzerStatus == 'ON'
-                        ? 'Aktif'
-                        : 'Tidak Aktif',
-                    isActive: buzzerStatus == 'ON',
-                    icon: buzzerStatus == 'ON'
-                        ? Icons.notifications_active
-                        : Icons.notifications_off,
-                    showButton: true,
-
-                    // MASIH SIMULASI.
-                    // Belum mengirim perintah ke hardware.
-                    onAcknowledge: () {
-                      setState(() {
-                        driverAcknowledged = true;
-                        buzzerStatus = 'OFF';
-                      });
-
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Buzzer dimatikan (simulasi).',
-                          ),
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
-                    },
-                  ),
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(
+                minHeight: 90,
+              ),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: Colors.grey.shade300,
                 ),
-
-                const SizedBox(width: 12),
-
-                // JENDELA
-
-                Expanded(
-                  child: Container(
-                    constraints: const BoxConstraints(
-                      minHeight: 120,
-                    ),
-                    padding: const EdgeInsets.all(10),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 5,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.grey.shade300,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.06),
-                          blurRadius: 5,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
+                      color: windowColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
+                    child: Icon(
+                      Icons.window,
+                      size: 23,
+                      color: windowColor,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 32,
-                              height: 32,
-                              decoration: BoxDecoration(
-                                color: Colors.grey.shade200,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Icon(
-                                Icons.window,
-                                size: 18,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment:
-                                CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Jendela',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  Text(
-                                    windowLabel,
-                                    style: TextStyle(
-                                      fontSize: 9,
-                                      color: Colors.grey.shade700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                        const Text(
+                          'Status Jendela',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          windowLabel,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: windowColor,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
 
             const SizedBox(height: 18),
 
             // REKOMENDASI WASPADA ATAU BAHAYA
-            // Hanya ditampilkan jika data masih terbaru
-            // dan perangkat sedang online.
 
             if (!isDataUnavailable && (isWarning || isDanger))
               Container(
@@ -510,6 +461,45 @@ class _HomePageState extends State<HomePage> {
                   ],
                 ),
               ),
+
+            // KETERANGAN KONDISI OFFLINE
+
+            if (isDataUnavailable) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: Colors.orange.shade200,
+                  ),
+                ),
+                child: const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline,
+                      color: Colors.orange,
+                      size: 20,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Perangkat offline bukan berarti aman.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.4,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.deepOrange,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),

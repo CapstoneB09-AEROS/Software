@@ -1,11 +1,10 @@
+
 import 'package:flutter/material.dart';
 
 class AirQualityCard extends StatelessWidget {
   final String title;
   final double value;
   final String unit;
-  final double maxValue;
-  final double warningValue;
   final IconData icon;
 
   const AirQualityCard({
@@ -13,19 +12,11 @@ class AirQualityCard extends StatelessWidget {
     required this.title,
     required this.value,
     required this.unit,
-    required this.maxValue,
-    required this.warningValue,
     required this.icon,
   });
 
   @override
   Widget build(BuildContext context) {
-    double progress = value / maxValue;
-
-    if (progress > 1) {
-      progress = 1;
-    }
-
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
@@ -90,53 +81,6 @@ class AirQualityCard extends StatelessWidget {
                     fontSize: 13,
                     color: Colors.grey.shade700,
                   ),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 8),
-
-          // Progress bar
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 7,
-              backgroundColor: Colors.grey.shade200,
-              valueColor: AlwaysStoppedAnimation<Color>(
-                value >= warningValue
-                    ? Colors.orange.shade400
-                    : Colors.blue.shade500,
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 4),
-
-          // Skala
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '0',
-                style: TextStyle(
-                  fontSize: 9,
-                  color: Colors.grey.shade600,
-                ),
-              ),
-              Text(
-                warningValue.toStringAsFixed(0),
-                style: TextStyle(
-                  fontSize: 9,
-                  color: Colors.grey.shade600,
-                ),
-              ),
-              Text(
-                maxValue.toStringAsFixed(0),
-                style: TextStyle(
-                  fontSize: 9,
-                  color: Colors.grey.shade600,
                 ),
               ),
             ],
