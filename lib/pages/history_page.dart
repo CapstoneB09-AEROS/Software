@@ -256,7 +256,7 @@ class _HistoryPageState extends State<HistoryPage> {
 
   double get intervalY {
     if (selectedSensor == 'CO') {
-      return 20;
+      return (maxY / 5).ceilToDouble();
     }
 
     return 1000;

@@ -6,6 +6,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'pages/home_page.dart';
+import 'pages/auth_gate.dart';
 
 // Plugin notifikasi lokal
 final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
@@ -235,7 +236,7 @@ class MonitoringApp extends StatelessWidget {
         fontFamily: 'Roboto',
         scaffoldBackgroundColor: const Color(0xFFF8F9FC),
       ),
-      home: const HomePage(),
+      home: const AuthGate(),
     );
   }
 }
