@@ -46,3 +46,11 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Local secrets — jangan commit credential/service account key
+.env
+.env.*
+firebase_private_key.txt
+*.pem
+*.p12
+*.key
